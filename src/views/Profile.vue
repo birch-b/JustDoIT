@@ -171,6 +171,9 @@ function formatDate(iso: string): string {
             <LinearButton size="md" @click="router.push('/stats')">
               <span>查看统计</span>
             </LinearButton>
+            <LinearButton size="md" @click="router.push('/my/shares')">
+              <span>我的分享</span>
+            </LinearButton>
             <LinearButton size="md" @click="router.push('/task-create')">
               <span>新的纠结</span>
             </LinearButton>

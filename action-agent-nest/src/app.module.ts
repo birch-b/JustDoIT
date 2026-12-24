@@ -8,6 +8,7 @@ import { AgentModule } from './agent/agent.module';
 import { MemoryModule } from './memory/memory.module';
 import { FeedbackModule } from './feedback/feedback.module';
 import { AdminModule } from './admin/admin.module';
+import { ShareModule } from './share/share.module';
 // 加载自定义配置文件
 import configuration from './config/configuration';
 
@@ -46,7 +47,9 @@ import configuration from './config/configuration';
 
     FeedbackModule,
 
-    AdminModule
+    AdminModule,
+
+    ShareModule
   ],
   providers: [JwtStrategy],
 })

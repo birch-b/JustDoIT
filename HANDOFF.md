@@ -1,6 +1,6 @@
 # HANDOFF · 拍板大王 JUST DO IT
 
-> 更新时间：2026-10-28　|　分支：`dev`　|　前后端同一仓库
+> 更新时间：2026-11-01　|　分支：`dev`　|　前后端同一仓库
 > 一句话：帮纠结的人决定「做不做」。Vue3 前端 + NestJS 后端 + DeepSeek LLM。
 
 ---
@@ -99,7 +99,14 @@
 - `GET /agent/cities`：省市两级联动（mxnzp，31 省 341 市，缓存 24h）。
 - `GET /agent/place-search?keyword=&lat=&lng=&city=`：地点联想（百度 `place/v2/suggestion`），有坐标按距离排序，无坐标但有城市只搜该市。
 
-**游客限流**：内存滑动窗口（Map<string, number[]>），覆盖 guest-create / guest-reply / guest-checkin-reply 三个接口共享 30 次/日/IP；登录接口不受影响；单实例部署够用，多实例需 Redis 方案。
+**游客同步机制**：
+
+- **visitorId**：前端 `src/utils/visitorId.ts`，首次访问 `crypto.randomUUID()` 存 localStorage `jdi_visitor_id`；localStorage 不可用时退化为内存临时值；与登录态无关，注册登录后仍保留。
+- **登录后同步**（`userStore.offerGuestSync`）：检测本地是否有游客会话 / 待办，非空时设置 `guestPending`，App.vue 挂载 `GuestSyncPrompt.vue` 弹手绘确认框让用户决定——**不自动迁移**，否则登录任何已有账号都会把游客数据并入。
+- `POST /agent/session/import`（需 JWT）：用户确认后把本地会话批量写入当前账号，返回新旧 ID 映射。
+- 选择「不同步」：游客数据继续留在浏览器，退出登录后仍可查看。
+
+**游客限流**：内存滑动窗口（`Map<string, number[]>`），覆盖 guest-create / guest-reply / guest-checkin-reply 三个接口共享 **30 次/日/IP**；登录接口不受影响；单实例部署够用，多实例 / 重启后计数归零，需 Redis 方案。
 
 ### 2.2 LLM 建议链路
 
@@ -227,6 +234,12 @@
 - `APP_URL`：邮件跳转站点地址，默认 `https://8.166.131.200`。
 - `CORS_ORIGINS`：生产需包含前端域名。
 
+**意见反馈 Feedback**（`src/feedback/`，`OptionalJwtGuard`，登录用户与游客均可提交）
+
+- `POST /api/feedback`：body `{ content, visitorId? }`；登录用户自动记 `userId`，游客靠 body 里的 `visitorId` 识别（前端 `feedbackApi.submit` 会自动带 `getVisitorId()`）。
+- `feedback` 表：`userId int nullable`（游客为 null）、`visitorId varchar(64) nullable`（登录用户为 null）、`content text`、`createdAt`。Dm 层校验 `content ≤ 1000` 字。
+- 前端入口：`NoticeBell.vue` 铃铛弹层「意见反馈」tab。
+
 **Todo 接口**
 
 - `GET /todos`：未归档（含未完成 + 已完成）。
@@ -313,25 +326,32 @@
 
 - **Admin 模块**（`src/admin/`）：`AdminGuard` 在 JwtAuthGuard 后校验 `user.role === 'admin'`。
 - 接口：
-  - `GET /api/admin/overview`：用户总数 / 总访问 / 今日访问 / 今日活跃 / 最近 20 活跃用户。
-  - `GET /api/admin/feedbacks`：带用户名倒序 100 条。
+  - `GET /api/admin/overview`：用户总数 / 总访问 / 今日访问 / 今日活跃 / **游客去重总数 / 今日游客 / 活跃游客列表**；活跃用户取最近 20 人。
+  - `GET /api/admin/users`：登录用户列表。
+  - `GET /api/admin/guests`：活跃游客列表（按 visitorId 分组统计访问次数）。
+  - `GET /api/admin/feedbacks`：倒序 100 条，加 `isGuest` 标识区分游客 / 登录用户提交。
   - 公告 CRUD `/api/admin/announcements`。
 - **公告后端化**：`announcement` 表（`title/date/items simple-json/createdAt`）；`GET /api/announcements` 只返回最近 7 天。
-- **访问统计**：`visit` 表（`userId` 可空 / `createdAt`）；`POST /api/track/visit` 用 `OptionalJwtGuard`；App.vue 每会话上报一次（`jdi_visited` 去重）。
-- **Admin.vue**：统计卡片 + 活跃用户 + 反馈收集 + 公告管理；路由 `meta.requiresAdmin`；NavBar 仅管理员显示「管理」。
+- **访问统计**：`visit` 表（`userId` 可空 / `visitorId` 可空 / `createdAt`）；`POST /api/track/visit` 用 `OptionalJwtGuard`，App.vue 每会话上报一次（`jdi_visited` 去重）。
+- **Admin.vue**：统计卡片（用户 + 游客）+ 活跃用户 / 活跃游客 + 反馈收集（区分游客）+ 公告管理；路由 `meta.requiresAdmin`；NavBar 仅管理员显示「管理」。
 - 设置管理员：`UPDATE user SET role='admin' WHERE username='xxx';`
 
 ---
 
 ## 3. 变更日志（新的在上）
 
-### 3.1 2026-10-28（当前工作区，未提交）
+### 3.1 2026-10-26 ~ 10-29（已提交，4 个 commit）
+
+`300c82c` 优化提示词逻辑、对接前后端　`ff66bba` 设计游客模式，数据库版本更新　`3708511` 优化游客变真账号之后会话是否保留　`3425e0a` 修复游客访问数据链路问题
 
 **新增**
 
-- **游客模式**：完整闭环——`POST /agent/session/guest-create` / `guest-reply` / `guest-checkin-reply` 三条公开接口（共享 IP 限流 30/日，内存滑动窗口）；前端本地存会话（`guestStorage.ts` / `guestMigration.ts`）；登录后 `POST /agent/session/import` 批量落库并返回新旧 ID 映射。
+- **游客模式完整闭环**：`POST /agent/session/guest-create` / `guest-reply` / `guest-checkin-reply` 三条公开接口（共享 IP 限流 30/日，内存滑动窗口）；前端本地存会话（`guestStorage.ts`）和迁移逻辑（`guestMigration.ts`）；登录后 `POST /agent/session/import` 批量落库并返回新旧 ID 映射；前端 visitorId（`utils/visitorId.ts`，`crypto.randomUUID()` 存 localStorage `jdi_visitor_id`）。
+- **GuestSyncPrompt.vue**：登录/注册后检测本地游客数据，弹手绘确认框让用户决定是否同步到当前账号——**不自动迁移**，否则登录任何已有账号都会把游客数据并入；选择「不同步」则游客数据继续留在浏览器，退出登录后仍可查看。
 - **批量删会话**：`DELETE /agent/sessions`，body `{ ids: number[] }`，逐个校验归属。
 - **忘记密码页**：`ForgotPassword.vue`（路由 `/forgot-password`），邮箱验证码 + 重置。
+- **意见反馈游客化**：`POST /api/feedback` 从 `JwtAuthGuard` 改成 `OptionalJwtGuard`，登录 / 游客均可提交；feedback 表 `userId` 改成 nullable，新增 `visitorId varchar(64) nullable`。
+- **Admin 游客统计**：`GET /api/admin/overview` 加 `totalGuests` / `todayGuests` / `activeGuests`；新增 `GET /api/admin/guests` 活跃游客列表；`GET /api/admin/users` 登录用户列表；`GET /api/admin/feedbacks` 每条加 `isGuest` 标识。visit 表加 `visitorId` 列。
 - **二选一模式**：`TaskCreate` 新增「这是二选一」勾选，自动按「还是/或者」切 A/B，配 1~10 倾向滑块并实时显示倾向文字。
 - **自我探索页**：`MemoryKeywords` 更名，新增「关键词 / 探索手册」双页切换与过渡动画。
 - **探索手册**：后端 `GET /api/memory/insight` + `memory-insight.prompt.ts`，Redis 快照 180 天、7 天自动重写。
@@ -339,7 +359,7 @@
 
 **优化**
 
-- **HANDOFF.md 重排**：9 张表格全部改成文字描述；补全游客模式链路、环境变量完整清单、ForgotPassword 页、批量删接口、天气 lat/lng 逆地理、Vite 端口锁 5174。
+- **HANDOFF.md 重排**：9 张表格全部改成文字描述；补全游客模式链路、环境变量完整清单、Feedback 模块、Admin 游客统计、ForgotPassword 页、批量删接口、天气 lat/lng 逆地理、Vite 端口锁 5174。
 - **全局字体换衬线**：Google Fonts 从 `Inter + Noto Sans SC` 换成 `Noto Serif SC`（可变字重 200–900）；`tailwind.config.ts` 三族 `sans/sc/en` 统一改为 serif 栈；SVG 内联 `font-family`（`SketchClock`、`Stats`）同步改，不再加载 Inter。
 - **LLM prompt 重构**：给出结论前强制内部完成「收益 / 成本 / 风险后悔 / 当前状态 / 用户偏好」五维权衡，禁止先默认「应该去做」再找理由；偏好不只改语气，参与成本收益相对权重；`persuadeMode` 明确只决定表达，不决定结论方向；新增 `shouldGo=false` 的完整 JSON 示例。
 - **天气接口补逆地理**：`GET /agent/weather` 新增 `lat&lng` 查询参数，先百度逆地理（WGS84）转城市再查。
@@ -354,6 +374,7 @@
 **修复**
 
 - 二选一提交时结论和稀泥 → prompt 第 16 条强制选边。
+- 游客模式登录已有账号时自动并入 → 改成用户确认机制。
 
 ### 3.2 2026-10-23
 
@@ -434,14 +455,122 @@
 - **ts-jest 单测全挂**：项目级 `rootDir` 配置问题，与业务代码无关。
 - **浏览器定位成功率低**：已由地点搜索三级兜底覆盖（坐标 → 天气选过的城市 → 全国）。
 - **游客限流是内存滑动窗口**：单实例部署够用；多实例 / 重启后计数归零，若部署多实例需 Redis 方案。
-- **服务器部署加固**：待做 HTTPS、防火墙只开 22/80/443、生产关闭 `DB_SYNCHRONIZE`。
 - **探索手册联调**：依赖新接口 `GET /memory/insight`，尚未实测全链路。
 
 ---
 
-## 5. 踩坑记录
+## 5. 部署
 
-### 5.1 后端 / 数据库
+> 完整步骤见 [服务器IP部署指南.md](file:///d:/just%20do%20it/%E6%9C%8D%E5%8A%A1%E5%99%A8IP%E9%83%A8%E7%BD%B2%E6%8C%87%E5%8D%97.md)。这里只记要点与决策。
+
+### 5.1 架构（已部署）
+
+- **入口**：Nginx 80 端口，托管前端静态文件 + 反代 `/api` 到后端。
+- **后端**：NestJS 跑 `127.0.0.1:3000`，pm2 守护（进程名 `jdi-backend`），开机自启。
+- **数据库**：MySQL80 本机，`utf8mb4`，库名 `jdi`，只绑 `127.0.0.1:3306`。
+- **Redis**：Docker `redis:7-alpine`（容器名 `redis`），`127.0.0.1:6379`，`restart unless-stopped`。
+- **端口放行**：安全组只开 80 + 22 SSH；3306、6379、3000 **不放行**，公网访问不到。
+- **纯 HTTP**（暂未上域名 / HTTPS），CORS 白名单是 `http://服务器IP`。
+
+### 5.2 服务器一次性安装
+
+```bash
+# Node.js 20 LTS + pnpm
+curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash - && sudo apt install -y nodejs
+sudo corepack enable
+
+# Docker + Nginx + pm2 + MySQL8
+curl -fsSL https://get.docker.com | sh && sudo usermod -aG docker $USER && newgrp docker
+sudo apt install -y nginx mysql-server && sudo mysql_secure_installation
+sudo npm install -g pm2
+```
+
+### 5.3 `.env` 生产必核对项
+
+- `MYSQL_HOST=127.0.0.1`（本机 MySQL）
+- `DB_SYNCHRONIZE=false`（生产**必须** false；首次建表临时 true、改完立刻改回）
+- `CORS_ORIGINS=http://服务器公网IP`（纯 IP 访问时写 IP；上域名后改成 `https://域名`）
+- `DATA_ENCRYPTION_KEY`：**必须与本地完全一致**，丢了 / 不一致会导致历史加密字段（反馈内容 / 钱包信息）解不开
+- `REDIS_URL=redis://127.0.0.1:6379`
+- `APP_URL=http://服务器公网IP`（邮件跳转用，上域名后改成 `https://域名`）
+- LLM / 邮箱 / 天气 / 百度地图等 key 照本地 `.env` 填
+
+### 5.4 首次部署顺序
+
+```bash
+# 1. MySQL 建库
+sudo mysql -e "CREATE DATABASE jdi CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'jdi'@'localhost' IDENTIFIED BY '密码';
+GRANT ALL PRIVILEGES ON jdi.* TO 'jdi'@'localhost'; FLUSH PRIVILEGES;"
+
+# 2. Redis 容器
+cd ~/jdi/action-agent-nest && docker compose up -d
+
+# 3. 后端（首次 DB_SYNCHRONIZE=true 让 TypeORM 自动建表）
+npm install && npm run build
+pm2 start ecosystem.config.cjs && pm2 save && pm2 startup
+# 确认表建好 → 立刻改回 false 再重启
+sed -i 's/DB_SYNCHRONIZE=true/DB_SYNCHRONIZE=false/' .env && pm2 restart jdi-backend
+
+# 4. 前端
+cd ~/jdi && pnpm install && pnpm build
+sudo mkdir -p /var/www/jdi && sudo cp -r dist/* /var/www/jdi/
+
+# 5. Nginx
+sudo cp action-agent-nest/deploy/nginx-jdi.conf /etc/nginx/sites-available/jdi
+sudo sed -i 's/<SERVER_IP>/你的公网IP/g' /etc/nginx/sites-available/jdi
+sudo ln -sf /etc/nginx/sites-available/jdi /etc/nginx/sites-enabled/jdi
+sudo rm -f /etc/nginx/sites-enabled/default
+sudo nginx -t && sudo systemctl reload nginx
+
+# 6. 防火墙
+sudo ufw allow 80/tcp && sudo ufw allow OpenSSH && sudo ufw --force enable
+```
+
+### 5.5 后续更新（按改动类型选分支）
+
+| 改动内容 | 要做的步骤 |
+| --- | --- |
+| 只改前端（`.vue` / 样式 / 前端 ts） | `pnpm build` → 拷 `dist/*` 到 `/var/www/jdi/`。后端不动 |
+| 只改后端逻辑（controller / service，实体字段没变） | `npm install && npm run build` → `pm2 restart jdi-backend` |
+| 改了实体字段（新增 / 删改数据库列） | **先备份** → 编译 → 临时 `DB_SYNCHRONIZE=true` 重启同步 → **立刻改回 false 再重启** |
+| 只改 `.env` | 不用 build，直接 `pm2 restart jdi-backend` |
+| 改了依赖版本 | 前端 `pnpm install`、后端 `npm install`，再各自 build |
+
+**实体字段改动最危险**：`synchronize` 只负责「把表改成和实体一致」，**它不会保留被删列的旧数据**。务必按「备份 → true 同步 → 验证 → false 重启」的顺序来。
+
+### 5.6 数据库备份
+
+```bash
+chmod +x action-agent-nest/deploy/backup-mysql.sh
+crontab -e
+# 每天凌晨 3 点，保留 7 天
+0 3 * * * /home/用户名/jdi/action-agent-nest/deploy/backup-mysql.sh >> /var/log/jdi-backup.log 2>&1
+```
+
+**备份里不含 `DATA_ENCRYPTION_KEY`**，密钥必须另行备份，两样齐了数据才能恢复。
+
+### 5.7 常见问题速查
+
+- 浏览器打不开 / 超时：安全组没放 80；`systemctl status nginx`；`sudo ufw status`。
+- 502 Bad Gateway：`pm2 logs jdi-backend`，后端没起来；常见为 MySQL / Redis 未运行。
+- 登录后接口 ECONNREFUSED：`docker ps`（Redis）→ `pm2 status`（后端）→ MySQL 状态，按顺序查。
+- 登录提示跨域：`.env` 的 `CORS_ORIGINS` 没写对 `http://服务器IP`，改完 `pm2 restart jdi-backend`。
+- 老数据解不开 / 乱码：服务器上的 `DATA_ENCRYPTION_KEY` 与本地不一致。
+- 中文或 emoji 异常：确认库和表是 `utf8mb4`（建库语句已指定）。
+
+### 5.8 未来 HTTPS 升级路径
+
+1. 域名备案完成、A 记录解析到本服务器 IP。
+2. 换 Caddy（自动续期证书）或用 certbot 配 Nginx。
+3. `.env` 里 `CORS_ORIGINS` 改成 `https://域名`，`APP_URL` 同步改。
+4. MySQL / Redis / pm2 / 加密密钥 **完全不用动**，平滑切换。
+
+---
+
+## 6. 踩坑记录
+
+### 6.1 后端 / 数据库
 
 1. **MySQL Access denied**：`.env` 密码是占位符 → 改真实密码。
 2. **TEXT/BLOB 不能设 default** → `nullable: true`。
@@ -454,7 +583,7 @@
 9. **模块用了 `JwtAuthGuard` 却没 import `PassportModule`** → 启动依赖解析失败，每个模块都要 `PassportModule.register({ defaultStrategy: 'jwt' })`。
 10. **`OptionalJwtGuard.handleRequest` 返回类型 `{}` 不兼容** → 改泛型签名。
 
-### 5.2 LLM / 第三方 API
+### 6.2 LLM / 第三方 API
 
 11. **指数与结论打架** → 加 `shouldGo` 布尔并强制对齐 55/45。
 12. **DeepSeek 不爱用激将** → 写清心理阻力类型 + 数值信号 + 频率均衡。
@@ -466,7 +595,7 @@
 18. **百度 `place/v2/search` 全国搜不到门店** → 改用 `suggestion`，并过滤空壳回显项。
 19. **LLM key 占位符含全角连字符 `‑`** → 换半角 `-`。
 
-### 5.3 前端 / UI
+### 6.3 前端 / UI
 
 20. **Vue 组件没 import**：渲染空白且无报错，`vue-tsc` 能查。
 21. **401 必须主动清登录态跳登录**，不要当普通报错。
@@ -478,7 +607,7 @@
 27. **动画通用守则**：`markRaw` 或直接操作 DOM；加 `document.hidden` 与耗时预算守卫；参数 prop 在 watch 中 clamp。
 28. **邮件跳转必须带 `/login?redirect=/`**，登录页已登录时要 `router.push(redirect)`。
 
-### 5.4 工具链
+### 6.4 工具链
 
 29. **PowerShell**：不支持 `&&`（用 `;`）、curl 是别名（用 `curl.exe`）、commit 不能用 heredoc（多个 `-m`）、中文经请求体会变 `?`（用 node fetch）。
 30. **pnpm 10 拦构建脚本**：esbuild / vue-demi 走可选依赖，无需 approve-builds。
@@ -486,7 +615,7 @@
 
 ---
 
-## 6. 常用命令
+## 7. 常用命令
 
 ```powershell
 # 前端（d:\just do it，pnpm）

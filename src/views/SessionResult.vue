@@ -15,6 +15,7 @@ import DecorDotCluster from "@/components/sketch/DecorDotCluster.vue";
 import SketchBorder from "@/components/sketch/SketchBorder.vue";
 import DualTextBlock from "@/components/sketch/DualTextBlock.vue";
 import SketchConfirmDialog from "@/components/sketch/SketchConfirmDialog.vue";
+import ShareDialog from "@/components/decision/ShareDialog.vue";
 
 interface Props {
   id: string | string[];
@@ -58,6 +59,8 @@ const choiceMeta: Record<FeedbackChoice, { cn: string; symbol: string; accept: b
 // 删除记录：手绘弹窗二次确认
 const deleting = ref(false);
 const confirmOpen = ref(false);
+// 分享给朋友（仅登录用户）
+const shareOpen = ref(false);
 
 // 该会话对应的待办是否还在计划表中（可能被用户从计划表删掉）
 const linkedTodo = computed(() =>
@@ -273,6 +276,10 @@ const categoryLabel: Record<string, string> = {
       <div class="mb-8 flex items-end justify-between gap-4 sketch-border-b pb-3">
         <h1 class="text-3xl md:text-4xl font-light tracking-wide">结果</h1>
         <div class="flex items-center gap-5 shrink-0 pb-1">
+          <!-- 分享入口：放在标题旁，登录用户可见 -->
+          <LinearButton v-if="isLoggedIn" size="sm" @click="shareOpen = true">
+            分享给朋友
+          </LinearButton>
           <span
             role="button"
             aria-label="删除记录"
@@ -368,6 +375,7 @@ const categoryLabel: Record<string, string> = {
                 当时给天气的打分：<span class="font-en">{{ task.weatherScore }}</span><span class="font-en">/10</span>
               </p>
             </div>
+
           </SketchBorder>
 
           <!-- 当时任务输入 -->
@@ -564,6 +572,13 @@ const categoryLabel: Record<string, string> = {
       :loading="deleting"
       @confirm="confirmDelete"
       @cancel="confirmOpen = false"
+    />
+
+    <!-- 分享设置弹窗 -->
+    <ShareDialog
+      :open="shareOpen"
+      :session-id="session?.sessionId ?? 0"
+      @close="shareOpen = false"
     />
   </PageWrapper>
 </template>

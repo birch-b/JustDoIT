@@ -23,6 +23,13 @@ const routes: RouteRecordRaw[] = [
     props: true,
   },
   {
+    // 公开分享页：朋友免登录查看，可匿名评论与投票
+    path: "/share/:token",
+    name: "share",
+    component: () => import("@/views/share/SharePage.vue"),
+    meta: { title: "朋友的纠结 | A Friend's Decision" },
+  },
+  {
     // 历史详情已合并进会话页，旧链接永久重定向
     path: "/history/:id",
     redirect: (to) => ({ name: "session", params: { id: to.params.id } }),
@@ -62,6 +69,19 @@ const routes: RouteRecordRaw[] = [
     name: "profile",
     component: () => import("@/views/Profile.vue"),
     meta: { title: "个人中心 | Profile", requiresAuth: true },
+  },
+  {
+    path: "/my/shares",
+    name: "share-manage",
+    component: () => import("@/views/share/ShareManagePage.vue"),
+    meta: { title: "我的分享 | My Shares", requiresAuth: true },
+  },
+  {
+    path: "/my/shares/:id",
+    name: "share-detail",
+    component: () => import("@/views/share/ShareDetailPage.vue"),
+    meta: { title: "分享管理 | Share Detail", requiresAuth: true },
+    props: true,
   },
   {
     path: "/admin",
